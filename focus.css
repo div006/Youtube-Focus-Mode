@@ -1,0 +1,14 @@
+.hide-related ytd-watch-flexy #secondary {
+    display: none !important;
+}
+
+.hide-home ytd-browse[page-subtype="home"] #contents {
+    display: none !important;
+}
+
+.hide-shorts ytd-reel-shelf-renderer,
+.hide-shorts ytd-reel-video-renderer,
+.hide-shorts ytd-guide-entry-renderer:has(a[href^="/shorts"]),
+.hide-shorts ytd-rich-item-renderer:has(a[href^="/shorts"]) {
+    display: none !important;
+}

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Focus Mode</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>YouTube Focus Mode</h1>
+    <p>Study without distractions.</p>
+
+    <button id="toggle">Enable Focus Mode</button>
+
+    <hr>
+
+    <h2>Study Goal</h2>
+    <input
+        type="text"
+        id="goal"
+        placeholder="What are you studying?"
+    >
+
+    <h2>Study Timer</h2>
+    <p id="timer">00:00:00</p>
+    <button id="reset">Reset Timer</button>
+
+    <hr>
+
+    <h2>Distractions</h2>
+
+    <label>
+        <input type="checkbox" id="hideShorts" checked>
+        Hide Shorts
+    </label>
+
+    <br>
+
+    <label>
+        <input type="checkbox" id="hideHome" checked>
+        Hide Home Feed
+    </label>
+
+    <br>
+
+    <label>
+        <input type="checkbox" id="hideRelated" checked>
+        Hide Suggested Videos
+    </label>
+    <hr>
+
+<h2>Study History</h2>
+<ul id="history"></ul>
+<button id="resetAll">Reset All</button>
+    <script src="popup.js"></script>
+</body>
+</html>
