@@ -1,27 +1,56 @@
 const toggle = document.getElementById("toggle");
 const goal = document.getElementById("goal");
 const timer = document.getElementById("timer");
+const pause = document.getElementById("pause");
 const reset = document.getElementById("reset");
+const resetAll = document.getElementById("resetAll");
+const target = document.getElementById("target");
+
 const historyList = document.getElementById("history");
 
-const hideShorts = document.getElementById("hideShorts");
-const hideHome = document.getElementById("hideHome");
-const hideRelated = document.getElementById("hideRelated");
+const settings = ["hideShorts", "hideHome", "hideRelated"];
 
-// Load saved data
-let state = {
+// Default settings
+const defaults = {
     enabled: false,
+    paused: false,
     goal: "",
     elapsed: 0,
     startedAt: null,
+    target: 120,
     hideShorts: true,
     hideHome: true,
     hideRelated: true,
     history: [],
+    sessionDays: {}
+};
+
+let state = {
+    ...defaults,
     ...JSON.parse(localStorage.getItem("focusState") || "{}")
 };
 
-// Save data
+// Get a local calendar date
+function dayKey(timestamp) {
+    const d = new Date(timestamp);
+
+    return [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0")
+    ].join("-");
+}
+
+// Preserve elapsed time from the older version
+if (!state.sessionDays) {
+    state.sessionDays = {};
+}
+
+if (Object.keys(state.sessionDays).length === 0 && state.elapsed > 0) {
+    state.sessionDays[dayKey(Date.now())] = state.elapsed;
+}
+
+// Save locally and share settings with YouTube
 function save() {
     localStorage.setItem("focusState", JSON.stringify(state));
 
@@ -30,18 +59,9 @@ function save() {
     }
 }
 
-// Calculate elapsed time
-function getElapsed() {
-    if (state.enabled && state.startedAt !== null) {
-        return state.elapsed + Math.max(0, Date.now() - state.startedAt);
-    }
-
-    return state.elapsed;
-}
-
-// Convert milliseconds into HH:MM:SS
+// Format milliseconds as HH:MM:SS
 function formatTime(ms) {
-    const total = Math.floor(ms / 1000);
+    const total = Math.floor(Math.max(0, ms) / 1000);
 
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor(total / 60) % 60;
@@ -52,12 +72,97 @@ function formatTime(ms) {
         .join(":");
 }
 
-// Update timer
-function updateTimer() {
-    timer.textContent = formatTime(getElapsed());
+// Is the timer running?
+function isRunning() {
+    return state.enabled &&
+        !state.paused &&
+        state.startedAt !== null;
 }
 
-// Display previous sessions
+// Current session time
+function getElapsed() {
+    const runningTime = isRunning()
+        ? Math.max(0, Date.now() - state.startedAt)
+        : 0;
+
+    return state.elapsed + runningTime;
+}
+
+// Divide a running interval across calendar days
+function addDays(days, start, end) {
+    let current = start;
+
+    while (current < end) {
+        const date = new Date(current);
+        date.setHours(24, 0, 0, 0);
+
+        const next = Math.min(end, date.getTime());
+        const key = dayKey(current);
+
+        days[key] = (days[key] || 0) + (next - current);
+        current = next;
+    }
+}
+
+// Store time before pausing or stopping
+function settleTimer() {
+    if (isRunning()) {
+        const now = Date.now();
+
+        state.elapsed += Math.max(0, now - state.startedAt);
+
+        addDays(state.sessionDays, state.startedAt, now);
+    }
+
+    state.startedAt = null;
+}
+
+// Calculate today's total
+function getTodayTime() {
+    const today = dayKey(Date.now());
+    const days = { ...state.sessionDays };
+
+    if (isRunning()) {
+        addDays(days, state.startedAt, Date.now());
+    }
+
+    let total = days[today] || 0;
+
+    state.history.forEach(session => {
+        if (session.days) {
+            total += session.days[today] || 0;
+        } else {
+            // Support history saved by the old version
+            const date = new Date(session.date).getTime();
+
+            if (Number.isFinite(date) && dayKey(date) === today) {
+                total += session.time || 0;
+            }
+        }
+    });
+
+    return total;
+}
+
+// Update timer and dashboard
+function updateTimer() {
+    timer.textContent = formatTime(getElapsed());
+
+    const today = getTodayTime();
+    const targetMs = state.target * 60 * 1000;
+    const percent = Math.floor((today / targetMs) * 100);
+
+    document.getElementById("todayTime").textContent =
+        formatTime(today);
+
+    document.getElementById("progressBar").style.width =
+        Math.min(percent, 100) + "%";
+
+    document.getElementById("progressText").textContent =
+        percent + "% completed";
+}
+
+// Show saved sessions
 function showHistory() {
     historyList.replaceChildren();
 
@@ -68,7 +173,7 @@ function showHistory() {
         return;
     }
 
-    state.history.forEach(function (session) {
+    state.history.forEach(session => {
         const item = document.createElement("li");
 
         item.textContent =
@@ -80,101 +185,138 @@ function showHistory() {
     });
 }
 
-// Update popup
+// Refresh the interface
 function render() {
     toggle.textContent = state.enabled
         ? "Disable Focus Mode"
         : "Enable Focus Mode";
 
+    pause.textContent = state.paused
+        ? "Resume Timer"
+        : "Pause Timer";
+
+    pause.disabled = !state.enabled;
+
     goal.value = state.goal;
-    hideShorts.checked = state.hideShorts;
-    hideHome.checked = state.hideHome;
-    hideRelated.checked = state.hideRelated;
+    target.value = state.target;
+
+    settings.forEach(key => {
+        document.getElementById(key).checked = state[key];
+    });
 
     updateTimer();
     showHistory();
 }
 
-// Press Enter to save the goal
-goal.addEventListener("keydown", function (event) {
+// Enable or disable Focus Mode
+toggle.addEventListener("click", () => {
+    if (state.enabled) {
+        settleTimer();
+        state.enabled = false;
+    } else {
+        state.enabled = true;
+
+        if (!state.paused) {
+            state.startedAt = Date.now();
+        }
+    }
+
+    save();
+    render();
+});
+
+// Pause or resume the timer
+pause.addEventListener("click", () => {
+    if (!state.enabled) return;
+
+    if (state.paused) {
+        state.paused = false;
+        state.startedAt = Date.now();
+    } else {
+        settleTimer();
+        state.paused = true;
+    }
+
+    save();
+    render();
+});
+
+// Save study goal
+goal.addEventListener("change", () => {
+    state.goal = goal.value.trim();
+    save();
+});
+
+goal.addEventListener("keydown", event => {
     if (event.key === "Enter") {
         event.preventDefault();
-
         state.goal = goal.value.trim();
         save();
         goal.blur();
     }
 });
 
-// Save goal when leaving the input
-goal.addEventListener("change", function () {
-    state.goal = goal.value.trim();
+// Save daily target
+target.addEventListener("change", () => {
+    state.target = Math.max(
+        1,
+        Math.min(1440, Math.round(Number(target.value) || 120))
+    );
+
+    target.value = state.target;
     save();
+    updateTimer();
 });
 
-// Enable or disable focus mode
-toggle.addEventListener("click", function () {
-    if (state.enabled) {
-        state.elapsed = getElapsed();
-        state.startedAt = null;
-        state.enabled = false;
-    } else {
-        state.startedAt = Date.now();
-        state.enabled = true;
+// Save distraction settings
+settings.forEach(key => {
+    const input = document.getElementById(key);
+
+    input.addEventListener("change", () => {
+        state[key] = input.checked;
+        save();
+    });
+});
+
+// Save session and reset
+reset.addEventListener("click", () => {
+    settleTimer();
+
+    if (state.elapsed >= 1000) {
+        state.history.unshift({
+            goal: goal.value.trim() || "Untitled session",
+            time: state.elapsed,
+            date: new Date().toLocaleString(),
+            days: { ...state.sessionDays }
+        });
     }
+
+    state.enabled = false;
+    state.paused = false;
+    state.elapsed = 0;
+    state.startedAt = null;
+    state.goal = "";
+    state.sessionDays = {};
 
     save();
     render();
 });
 
-// Save distraction settings
-[hideShorts, hideHome, hideRelated].forEach(function (input) {
-    input.addEventListener("change", function () {
-        state[input.id] = input.checked;
-        save();
-    });
-});
-
-// Save session and reset timer
-reset.addEventListener("click", function () {
-    const time = getElapsed();
-
-    if (time >= 1000) {
-        state.history.unshift({
-            goal: goal.value.trim() || "Untitled study session",
-            time: time,
-            date: new Date().toLocaleString()
-        });
+// Reset everything
+resetAll.addEventListener("click", () => {
+    if (!confirm("Delete all study history and reset everything?")) {
+        return;
     }
 
-    state.elapsed = 0;
-    state.startedAt = null;
-    state.enabled = false;
-    state.goal = "";
+    state = {
+        ...defaults,
+        history: [],
+        sessionDays: {}
+    };
 
     save();
     render();
 });
 
 render();
-
 setInterval(updateTimer, 1000);
-document.getElementById("resetAll").addEventListener("click", function () {
-    const confirmed = confirm("Delete all study history and reset everything?");
-
-    if (!confirmed) return;
-
-    state = {
-        enabled: false,
-        goal: "",
-        elapsed: 0,
-        startedAt: null,
-        hideShorts: true,
-        hideHome: true,
-        hideRelated: true,
-        history: []
-    };
-
-    save();
-    render();
-});
